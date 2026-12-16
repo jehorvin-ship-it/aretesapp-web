@@ -103,6 +103,13 @@
     margin:14px 0 6px;padding-left:.35em;text-shadow:0 0 18px rgba(0,210,255,.4)}
   .tel-espera small{color:var(--muted);display:block;line-height:1.5}
   .tel-espera .esperando{margin-top:12px;font-size:.85rem;color:var(--muted)}
+
+  .arr-box{margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(245,158,11,.4);border-left:4px solid var(--warn);
+    background:linear-gradient(180deg,rgba(245,158,11,.12),rgba(245,158,11,.04));line-height:1.45}
+  .arr-box span{display:block;color:#fcd34d;font-size:.9rem}
+  .arr-box .arr-n{display:block;color:#6ee7b7;font-size:1rem;margin-bottom:4px}
+  .arr-box .arr-paso{color:var(--text);margin-top:6px}
+  input.cue-manual:not([type=checkbox]){border-color:var(--warn) !important;box-shadow:0 0 0 1px var(--warn),0 0 0 5px rgba(245,158,11,.15) !important}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -194,7 +201,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script src="config.js?v=10"></script>
-<script src="backend.js?v=15"></script>
+<script src="backend.js?v=16"></script>
 <script>
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -333,8 +340,22 @@
     if (!lista.length) {
       const todas = r.datos.lista || [];
       if (!todas.length && nombre) {
-        res.innerHTML = '<div class="msg msg-err"><b>' + esc(nombre) + '</b> está inscrito en el SNITB como <b>arrendatario</b>: no tiene finca propia, '
-          + 'así que no puede recibir ganado a su nombre.<br>Usa el CUPA del <b>dueño de la finca</b> a donde van los animales.</div>';
+        // ARRENDATARIO: inscrito en el SNITB sin finca propia → recibe en la finca (CUE) que alquila o le prestan
+        window._arrend = { cupa, nombre };
+        res.innerHTML = `<div class="arr-box">
+            <b class="arr-n">✓ ${esc(nombre)}</b>
+            <span>Está inscrito en el SNITB como <b>ARRENDATARIO</b>: no tiene finca propia.</span>
+            <span class="arr-paso">✍️ Escribe el <b>CUE de la finca</b> a donde van los animales (la que alquila o le prestan). El sistema te mostrará la finca y su dueño para que confirmes.</span>
+          </div>
+          <label class="lbl" style="margin-top:12px">CUE de la finca de destino</label>
+          <div style="display:flex;gap:8px">
+            <input id="cueArr" class="inp cue-manual" inputmode="numeric" placeholder="Ej: 5589312184098" style="flex:1"
+                   onkeydown="if(event.key==='Enter')buscarFincaArr()" oninput="guardarBorrador()">
+            <button class="btn btn-sm" onclick="buscarFincaArr()">Buscar</button>
+          </div>
+          <div id="fincaArrRes"></div>`;
+        setTimeout(() => { try { $('cueArr').focus(); } catch (e) {} }, 150);
+        guardarBorrador();
       } else if (!todas.length) {
         res.innerHTML = '<div class="msg msg-err">Ese CUPA no existe en el SNITB. Verifica el código.</div>';
       } else {
@@ -347,6 +368,38 @@
       + lista.map((f, i) => `<button class="chip" id="f${i}" onclick="elegirFinca(${i})">🏡 <b>${esc(f.nombre || 'Finca')}</b><br>
           <small>CUE ${esc(f.cue)}${f.bovinos !== '' && f.bovinos != null ? ' · ' + esc(f.bovinos) + ' bovinos' : ''}</small></button>`).join('');
     if (lista.length === 1) elegirFinca(0);
+  }
+  /* ---------- comprador arrendatario: finca escrita a mano ---------- */
+  async function buscarFincaArr(){
+    const a = window._arrend; if (!a) return;
+    const cue = ($('cueArr').value || '').replace(/\D/g, ''); const res = $('fincaArrRes');
+    destino = null; marcarPaso(3, false); habilitar(4, false); revisarListo();
+    if (cue.length < 10) { res.innerHTML = '<div class="msg msg-err">Escribe el CUE completo (13 dígitos, empieza con 558).</div>'; return; }
+    if (origen && cue === String(origen.cue).replace(/\D/g, '')) { res.innerHTML = '<div class="msg msg-err">La finca de destino no puede ser la misma de origen.</div>'; return; }
+    res.innerHTML = '<div class="msg msg-info"><span class="spin"></span>Buscando la finca en el SNITB…</div>';
+    let r;
+    try { const s = await Backend.mov.consultarFinca(cue); r = await Backend.mov.esperar(s.jobId, 45000); }
+    catch (e) { r = { status: 'error', message: e.message }; }
+    if (r.status !== 'listo') { res.innerHTML = '<div class="msg msg-err">' + (r.status === 'timeout' ? 'El SNITB no respondió a tiempo.' : esc(r.message || 'No se pudo consultar')) + '</div>'; return; }
+    const d = r.datos || {};
+    window._fincaArr = { cue: d.cue || cue, finca: d.finca || '', dueno: d.nombreProductor || '' };
+    res.innerHTML = `<div class="dato" style="margin-top:12px"><span>Finca</span><span>${esc(d.finca || '—')}</span></div>
+      <div class="dato"><span>Dueño de la finca</span><span>${esc(d.nombreProductor || 'No se pudo leer')}</span></div>
+      <div class="dato"><span>CUE</span><span>${esc(d.cue || cue)}</span></div>
+      <div class="msg msg-info" style="margin-top:10px">📋 <b>Así quedará en el SNITB:</b> el ganado pasa a nombre de <b>${esc(a.nombre)}</b> (arrendatario)
+        y se registra en la finca <b>${esc(d.finca || cue)}</b>${d.nombreProductor ? ', propiedad de <b>' + esc(d.nombreProductor) + '</b>' : ''}.
+        Revisa con la carta de venta que esta sea la finca correcta.</div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-weight:600">
+        <input type="checkbox" id="okArr" onchange="confirmarFincaArr(this.checked)" style="width:22px;height:22px;margin-top:2px">
+        <span>Sí, los animales van a esta finca.</span></label>`;
+    guardarBorrador();
+  }
+  function confirmarFincaArr(ok){
+    const a = window._arrend, f = window._fincaArr;
+    if (!ok || !a || !f) { destino = null; marcarPaso(3, false); habilitar(4, false); revisarListo(); guardarBorrador(); return; }
+    destino = { cupa: a.cupa, nombre: a.nombre, cue: f.cue,
+                finca: (f.finca || 'Finca') + (f.dueno ? ' (arrendada · dueño: ' + f.dueno + ')' : ' (arrendada)') };
+    marcarPaso(3, true); habilitar(4, true); revisarListo(); guardarBorrador();
   }
   function elegirFinca(i){
     const f = window._fincas[i];
@@ -450,7 +503,7 @@
     try {
       const b = { t: Date.now(), aretesIn: $('aretesIn').value, aretesOk, origen, destino,
         aretesRes: $('aretesRes').innerHTML, origenRes: $('origenRes').innerHTML,
-        cupaDest: $('cupaDest').value, destinoRes: $('destinoRes').innerHTML, fincas: window._fincas || null,
+        cupaDest: $('cupaDest').value, destinoRes: $('destinoRes').innerHTML, fincas: window._fincas || null, arrend: window._arrend || null, fincaArr: window._fincaArr || null,
         nodoc: $('nodoc').value, fotoSubida };
       if (!b.aretesIn && !b.cupaDest && !b.nodoc && !fotoBlob) { localStorage.removeItem(BORRADOR); return; }
       localStorage.setItem(BORRADOR, JSON.stringify(b));
@@ -468,10 +521,11 @@
     if (!b || Date.now() - b.t > 12 * 3600 * 1000) { try { localStorage.removeItem(BORRADOR); localStorage.removeItem(BORRADOR + '_foto'); } catch (e) {} return; }
     $('aretesIn').value = b.aretesIn || ''; $('cupaDest').value = b.cupaDest || ''; $('nodoc').value = b.nodoc || '';
     aretesOk = b.aretesOk || []; origen = b.origen || null; destino = b.destino || null; fotoSubida = b.fotoSubida || null;
-    window._fincas = b.fincas || null;
+    window._fincas = b.fincas || null; window._arrend = b.arrend || null; window._fincaArr = b.fincaArr || null;
     if (b.aretesRes) $('aretesRes').innerHTML = b.aretesRes;
     if (b.origenRes) $('origenRes').innerHTML = b.origenRes;
     if (b.destinoRes) $('destinoRes').innerHTML = b.destinoRes;
+    if (window._arrend && $('cueArr')) { $('cueArr').value = (window._fincaArr && window._fincaArr.cue) || ''; if ($('okArr')) $('okArr').checked = !!destino; }
     if (origen) { marcarPaso(1, true); marcarPaso(2, true); habilitar(2, true); habilitar(3, true); }
     if (destino) { marcarPaso(3, true); habilitar(4, true); }
     try {
