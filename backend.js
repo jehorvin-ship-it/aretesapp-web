@@ -238,6 +238,7 @@
       usuarioGuardado() { try { return tokenMov ? JSON.parse(localStorage.getItem("aretesapp_mov_user") || "null") : null; } catch (e) { return null; } },
       consultarAretes: (codigos) => rpc("mov_solicitar", { p_token: tokM(), p_tipo: "ARETES", p_termino: String(codigos || "") }),
       consultarCupa:   (cupa)    => rpc("mov_solicitar", { p_token: tokM(), p_tipo: "CUPA", p_termino: String(cupa || "") }),
+      consultarFinca:  (cue)     => rpc("mov_solicitar", { p_token: tokM(), p_tipo: "FINCA", p_termino: String(cue || "") }),
       esperar: (jobId, ms) => esperarResultado(jobId, ms, () => rpc("mov_resultado", { p_token: tokM(), p_job: jobId })),
       crear:   (datos)  => rpc("mov_crear", { p_token: tokM(), p: datos }),
       mios:    ()       => rpc("mov_mis", { p_token: tokM() }),
