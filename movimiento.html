@@ -486,7 +486,8 @@
         return;
       }
       if (r.status !== 'success') {
-        msg.innerHTML = '<div class="msg msg-err">' + esc(r.message) + (r.anteriores ? '<div style="margin-top:10px">' + listaAnteriores(r.anteriores) + '</div>' : '') + '</div>';
+        msg.innerHTML = '<div class="msg msg-err">' + esc(r.message) + (r.anteriores ? '<div style="margin-top:10px">' + listaAnteriores(r.anteriores) + '</div>'
+          + '<div style="margin-top:10px;color:var(--text)">Si esa carta <b>no aparece en el SNITB</b>, no la envíes de nuevo ni cambies el número: <b>avisa al digitador</b> para que la devuelva a la cola y el sistema la registre.</div>' : '') + '</div>';
         btn.disabled = false; return;
       }
       msg.innerHTML = '<div class="msg msg-ok">✅ Movimiento #' + r.id + ' enviado' + (r.repetida ? ' (aretes que faltaron de la carta ' + esc(doc) + ')' : '') + '. Lo puedes seguir en «Mis movimientos».</div>';
