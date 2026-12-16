@@ -110,6 +110,7 @@
   .arr-box .arr-n{display:block;color:#6ee7b7;font-size:1rem;margin-bottom:4px}
   .arr-box .arr-paso{color:var(--text);margin-top:6px}
   input.cue-manual:not([type=checkbox]){border-color:var(--warn) !important;box-shadow:0 0 0 1px var(--warn),0 0 0 5px rgba(245,158,11,.15) !important}
+  .chip-otra{border-style:dashed !important}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -341,35 +342,59 @@
       const todas = r.datos.lista || [];
       if (!todas.length && nombre) {
         // ARRENDATARIO: inscrito en el SNITB sin finca propia → recibe en la finca (CUE) que alquila o le prestan
-        window._arrend = { cupa, nombre };
-        res.innerHTML = `<div class="arr-box">
-            <b class="arr-n">✓ ${esc(nombre)}</b>
-            <span>Está inscrito en el SNITB como <b>ARRENDATARIO</b>: no tiene finca propia.</span>
-            <span class="arr-paso">✍️ Escribe el <b>CUE de la finca</b> a donde van los animales (la que alquila o le prestan). El sistema te mostrará la finca y su dueño para que confirmes.</span>
-          </div>
-          <label class="lbl" style="margin-top:12px">CUE de la finca de destino</label>
-          <div style="display:flex;gap:8px">
-            <input id="cueArr" class="inp cue-manual" inputmode="numeric" placeholder="Ej: 5589312184098" style="flex:1"
-                   onkeydown="if(event.key==='Enter')buscarFincaArr()" oninput="guardarBorrador()">
-            <button class="btn btn-sm" onclick="buscarFincaArr()">Buscar</button>
-          </div>
-          <div id="fincaArrRes"></div>`;
+        window._arrend = { cupa, nombre, propio: false };
+        res.innerHTML = htmlFincaManual(nombre, false);
         setTimeout(() => { try { $('cueArr').focus(); } catch (e) {} }, 150);
         guardarBorrador();
       } else if (!todas.length) {
         res.innerHTML = '<div class="msg msg-err">Ese CUPA no existe en el SNITB. Verifica el código.</div>';
       } else {
-        res.innerHTML = '<div class="msg msg-err">Ese CUPA solo tiene la misma finca de origen. Elige otro comprador.</div>';
+        // Su única finca es la de origen: puede recibir en otra finca que alquila o le prestan
+        window._fincas = todas.map(f => ({ ...f, cupa, nombreProd: nombre }));
+        res.innerHTML = '<div class="msg msg-info">Su única finca es la misma de origen. Si el ganado va a otra finca que alquila o le prestan, escribe su CUE:</div>'
+          + '<button class="chip chip-otra oculto" id="btnOtraFinca"></button><div id="otraFincaBox"></div>';
+        otraFinca();
       }
       return; }
     window._fincas = lista.map(f => ({ ...f, cupa, nombreProd: nombre }));
     res.innerHTML = (nombre ? '<div class="dato" style="margin-top:12px"><span>Comprador</span><span>' + esc(nombre) + '</span></div>' : '')
       + '<div class="lbl" style="margin-top:12px">' + (lista.length === 1 ? 'Finca de destino:' : 'Toca la finca de destino:') + '</div>'
       + lista.map((f, i) => `<button class="chip" id="f${i}" onclick="elegirFinca(${i})">🏡 <b>${esc(f.nombre || 'Finca')}</b><br>
-          <small>CUE ${esc(f.cue)}${f.bovinos !== '' && f.bovinos != null ? ' · ' + esc(f.bovinos) + ' bovinos' : ''}</small></button>`).join('');
+          <small>CUE ${esc(f.cue)}${f.bovinos !== '' && f.bovinos != null ? ' · ' + esc(f.bovinos) + ' bovinos' : ''}</small></button>`).join('')
+      + `<button class="chip chip-otra" id="btnOtraFinca" onclick="otraFinca()">➕ <b>Otra finca</b><br>
+          <small>Arrendada o prestada (escribir el CUE)</small></button>
+         <div id="otraFincaBox"></div>`;
+    window._arrend = null; window._fincaArr = null;
     if (lista.length === 1) elegirFinca(0);
   }
-  /* ---------- comprador arrendatario: finca escrita a mano ---------- */
+  /* ---------- finca escrita a mano: comprador arrendatario, o dueño que usa una finca ajena ---------- */
+  function htmlFincaManual(nombre, propio){
+    return `<div class="arr-box">
+        <b class="arr-n">✓ ${esc(nombre)}</b>
+        ${propio
+          ? '<span>Tiene fincas propias, pero este ganado va a <b>otra finca</b> que alquila o le prestan (como <b>arrendatario</b>).</span>'
+          : '<span>Está inscrito en el SNITB como <b>ARRENDATARIO</b>: no tiene finca propia.</span>'}
+        <span class="arr-paso">✍️ Escribe el <b>CUE de la finca</b> a donde van los animales. El sistema te mostrará la finca y su dueño para que confirmes.</span>
+      </div>
+      <label class="lbl" style="margin-top:12px">CUE de la finca de destino</label>
+      <div style="display:flex;gap:8px">
+        <input id="cueArr" class="inp cue-manual" inputmode="numeric" placeholder="Ej: 5589312184098" style="flex:1"
+               onkeydown="if(event.key==='Enter')buscarFincaArr()" oninput="guardarBorrador()">
+        <button class="btn btn-sm" onclick="buscarFincaArr()">Buscar</button>
+      </div>
+      <div id="fincaArrRes"></div>`;
+  }
+  // Dueño con fincas propias que quiere meter el ganado en una finca ajena
+  function otraFinca(){
+    const f = (window._fincas || [])[0]; if (!f) return;
+    window._arrend = { cupa: f.cupa, nombre: f.nombreProd || f.cupa, propio: true };
+    window._fincaArr = null; destino = null; marcarPaso(3, false); habilitar(4, false); revisarListo();
+    document.querySelectorAll('#destinoRes .chip').forEach(c => c.classList.remove('sel'));
+    $('otraFincaBox').innerHTML = htmlFincaManual(window._arrend.nombre, true);
+    $('btnOtraFinca').classList.add('sel');
+    setTimeout(() => { try { $('cueArr').focus(); $('cueArr').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }, 150);
+    guardarBorrador();
+  }
   async function buscarFincaArr(){
     const a = window._arrend; if (!a) return;
     const cue = ($('cueArr').value || '').replace(/\D/g, ''); const res = $('fincaArrRes');
@@ -386,7 +411,7 @@
     res.innerHTML = `<div class="dato" style="margin-top:12px"><span>Finca</span><span>${esc(d.finca || '—')}</span></div>
       <div class="dato"><span>Dueño de la finca</span><span>${esc(d.nombreProductor || 'No se pudo leer')}</span></div>
       <div class="dato"><span>CUE</span><span>${esc(d.cue || cue)}</span></div>
-      <div class="msg msg-info" style="margin-top:10px">📋 <b>Así quedará en el SNITB:</b> el ganado pasa a nombre de <b>${esc(a.nombre)}</b> (arrendatario)
+      <div class="msg msg-info" style="margin-top:10px">📋 <b>Así quedará en el SNITB:</b> el ganado pasa a nombre de <b>${esc(a.nombre)}</b> (${a.propio ? 'como arrendatario de esta finca' : 'arrendatario'})
         y se registra en la finca <b>${esc(d.finca || cue)}</b>${d.nombreProductor ? ', propiedad de <b>' + esc(d.nombreProductor) + '</b>' : ''}.
         Revisa con la carta de venta que esta sea la finca correcta.</div>
       <label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-weight:600">
@@ -403,8 +428,11 @@
   }
   function elegirFinca(i){
     const f = window._fincas[i];
+    window._arrend = null; window._fincaArr = null;
+    if ($('otraFincaBox')) $('otraFincaBox').innerHTML = '';
+    if ($('btnOtraFinca')) $('btnOtraFinca').classList.remove('sel');
     destino = { cupa: f.cupa, nombre: f.nombreProd, cue: f.cue, finca: f.nombre };
-    document.querySelectorAll('#destinoRes .chip').forEach((c, k) => c.classList.toggle('sel', k === i));
+    document.querySelectorAll('#destinoRes .chip:not(.chip-otra)').forEach((c, k) => c.classList.toggle('sel', k === i));
     marcarPaso(3, true); habilitar(4, true); revisarListo(); guardarBorrador();
   }
 
