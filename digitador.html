@@ -734,14 +734,15 @@
 
   /* ---------- v2: MOVIMIENTOS ---------- */
   const MOV_EST = { PENDIENTE:['En cola','var(--warn)'], REGISTRANDO:['Registrando…','var(--primary)'], REGISTRADO:['Registrado','var(--success)'], ERROR:['Con error','var(--danger)'], ANULADO:['Anulado','var(--muted)'] };
-  async function pintarAuto(){ try{ const c=await Backend.getConfig(); autoChk.checked=!!c.registroAuto; autoTxt.textContent=c.registroAuto?'Activado':'Apagado'; }catch(e){} }
+  let autoOn=false;
+  async function pintarAuto(){ try{ const c=await Backend.getConfig(); autoOn=!!c.registroAuto; autoChk.checked=autoOn; autoTxt.textContent=autoOn?'Activado':'Apagado'; }catch(e){} }
   async function cambiarAuto(on){
     if(!on && !confirm('¿Apagar el registro automático? Los movimientos se quedarán «En cola» hasta que lo actives o los registres a mano.')){ autoChk.checked=true; return; }
-    try{ await Backend.registroAuto(on); }catch(e){ alert(e.message); } pintarAuto();
+    try{ await Backend.registroAuto(on); }catch(e){ alert(e.message); } await pintarAuto(); cargarMovs();
   }
   let cacheMovs=[];
   async function cargarMovs(){
-    const cont=document.getElementById('listaMovs'); cont.innerHTML='<p style="text-align:center;color:var(--muted)">Cargando…</p>'; pintarAuto();
+    const cont=document.getElementById('listaMovs'); cont.innerHTML='<p style="text-align:center;color:var(--muted)">Cargando…</p>'; await pintarAuto();
     try{ cacheMovs=await Backend.getMovimientos(document.getElementById('movFiltro').value); }
     catch(e){ cont.innerHTML='<div class="msg msg-err">'+esc(e.message)+'</div>'; return; }
     if(!cacheMovs.length){ cont.innerHTML='<p style="text-align:center;color:var(--muted)">No hay movimientos en esta lista.</p>'; return; }
@@ -754,10 +755,11 @@
       </div>
       <div class="hint" style="margin:6px 0">Aretes (${m.aretes.length}): <span class="mono">${m.aretes.map(a=>esc(a.codigo)).join(', ')}</span>
         <button class="btn btn-ghost btn-sm" style="padding:3px 8px;margin-left:6px" onclick="copiarAretes(${i})">Copiar</button></div>
-      ${m.error?'<div class="msg '+(m.estado==='REGISTRADO'?'msg-ok':'msg-err')+'">'+esc(m.error)+'</div>':''}${m.snitbRef?'<div class="hint">SNITB: '+esc(m.snitbRef)+(m.snitbId?' · registro #'+esc(m.snitbId):'')+(m.intentos?' · intentos: '+m.intentos:'')+'</div>':''}
+      ${m.error?'<div class="msg '+(m.estado==='REGISTRADO'?'msg-ok':'msg-err')+'">'+esc(m.error)+'</div>':''}${m.snitbRef&&m.estado==='REGISTRADO'?'<div class="hint">SNITB: '+esc(m.snitbRef)+(m.snitbId?' · registro #'+esc(m.snitbId):'')+(m.intentos?' · intentos: '+m.intentos:'')+'</div>':''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button class="btn btn-ghost btn-sm" onclick="verFotoMov(${i})">📷 Ver carta</button>
-        ${m.estado!=='REGISTRADO'&&m.estado!=='REGISTRANDO'?`<button class="btn btn-ghost btn-sm" onclick="estadoMov(${i},'REGISTRADO')">✓ Marcar registrado a mano</button>`:''}
+        ${m.estado==='REGISTRADO'&&!m.snitbId?`<button class="btn btn-sm" onclick="estadoMov(${i},'COLA')">⟳ Devolver a la cola</button>`:''}
+        ${m.estado==='ERROR'||(m.estado==='PENDIENTE'&&!autoOn)?`<button class="btn btn-ghost btn-sm" onclick="estadoMov(${i},'REGISTRADO')">✓ Ya lo registré yo en el SNITB</button>`:''}
         ${m.estado==='ERROR'?`<button class="btn btn-sm" onclick="estadoMov(${i},'PENDIENTE')">⟳ Reintentar</button>`:''}
         ${m.estado==='PENDIENTE'||m.estado==='ERROR'?`<button class="btn btn-ghost btn-sm" style="border-color:var(--danger);color:var(--danger)" onclick="estadoMov(${i},'ERROR')">✗ Devolver con error</button>`:''}
         ${m.estado!=='ANULADO'?`<button class="btn btn-ghost btn-sm" style="border-color:var(--muted);color:var(--muted)" onclick="estadoMov(${i},'ANULADO')">Anular</button>`:''}
@@ -773,7 +775,13 @@
   }
   async function estadoMov(i, estado){
     const m=cacheMovs[i]; let ref='', err='';
-    if(estado==='REGISTRADO'){ ref=prompt('Referencia en el SNITB (opcional, ej. CV '+m.nodoc+'):','CV '+m.nodoc); if(ref===null) return; }
+    if(estado==='COLA'){
+      if(!confirm('¿Devolver CV '+m.nodoc+' a la cola?\n\nEl Puente lo registrará en el SNITB con la misma foto y los mismos aretes. Antes de registrar revisa si la carta ya existe allá, así que no se duplica.')) return;
+      estado='PENDIENTE';
+    }
+    else if(estado==='REGISTRADO'){
+      if(!confirm('⚠️ Este botón NO envía nada al SNITB.\n\nÚsalo solo si TÚ YA escribiste la carta CV '+m.nodoc+' en el SNITB. Si no, el movimiento quedará sin registrar y esos aretes no se podrán volver a enviar.\n\n¿Ya lo registraste tú en el SNITB?')) return;
+      ref=prompt('Referencia en el SNITB (opcional, ej. CV '+m.nodoc+'):','CV '+m.nodoc); if(ref===null) return; }
     else if(estado==='ERROR'){ err=prompt('¿Qué debe corregir el digitador de movimientos?'); if(!err) return; }
     else if(estado==='PENDIENTE'){ if(!confirm('¿Volver a intentar registrar CV '+m.nodoc+' en el SNITB? Antes revisa que no esté ya registrado.')) return; }
     else if(!confirm('¿Anular el movimiento CV '+m.nodoc+'?')) return;
